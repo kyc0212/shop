@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>餐飲集團 - 總管理後台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #f8fafc; }
+        .tab-active { border-bottom: 4px solid #1e293b; color: #1e293b; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body class="hide-scrollbar">
+    <div id="app"></div>
+
+    <script>
+        // 定義所有店家 ID 與名稱對照
+        const SHOPS = [
+            { id: 'shop_breakfast', name: '晨光早午餐', color: 'amber' },
+            { id: 'shop_douhua', name: '沁園豆花', color: 'blue' },
+            { id: 'shop_drink', name: '醇萃手搖飲', color: 'lime' },
+            { id: 'shop_noodle', name: '古早味麵鋪', color: 'orange' }
+        ];
+
+        let state = {
+            activeTab: 'orders', // 'orders' or 'menu'
+            orders: JSON.parse(localStorage.getItem('all_shop_orders') || '[]'),
+            editingShopId: 'shop_breakfast'
+        };
+
+        function render() {
+            const app = document.getElementById('app');
+            app.innerHTML = `
+                <div class="min-h-screen flex flex-col md:flex-row">
+                    <!-- Sidebar -->
+                    <aside class="w-full md:w-64 bg-slate-900 text-white p-6 flex flex-col shadow-xl z-20">
+                        <div class="flex items-center space-x-3 mb-10">
+                            <div class="bg-indigo-500 p-2 rounded-xl shadow-lg shadow-indigo-500/20">
+                                <i data-lucide="layout-grid" class="text-white"></i>
+                            </div>
+                            <h1 class="text-xl font-black tracking-tighter">連鎖管理系統</h1>
+                        </div>
+                        
+                        <nav class="space-y-2 flex-1">
+                            <button onclick="switchTab('orders')" class="w-full flex items-center space-x-3 p-4 rounded-2xl transition-all ${state.activeTab === 'orders' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:bg-white/5'}">
+                                <i data-lucide="clipboard-list" size="20"></i>
+                                <span>即時訂單牆</span>
+                            </button>
+                            <button onclick="switchTab('menu')" class="w-full flex items-center space-x-3 p-4 rounded-2xl transition-all ${state.activeTab === 'menu' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:bg-white/5'}">
+                                <i data-lucide="book-open" size="20"></i>
+                                <span>菜單編輯器</span>
+                            </button>
+                        </nav>
+
+                        <div class="mt-auto pt-6 border-t border-white/10">
+                            <div class="bg-indigo-600/20 p-4 rounded-2xl">
+                                <p class="text-[10px] text-indigo-400 font-bold uppercase mb-1">今日總營收</p>
+                                <p class="text-2xl font-black text-white">$${calculateTotalRevenue()}</p>
+                            </div>
+                        </div>
+                    </aside>
+
+                    <!-- Main Content -->
+                    <main class="flex-1 p-6 md:p-10 overflow-y-auto h-screen bg-slate-50">
+                        ${state.activeTab === 'orders' ? renderOrders() : renderMenuEditor()}
+                    </main>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        // --- 訂單牆渲染 ---
+        function renderOrders() {
+            if (state.orders.length === 0) {
+                return `
+                    <div class="h-full flex flex-col items-center justify-center text-slate-300">
+                        <i data-lucide="coffee" size="64" class="mb-4 opacity-20"></i>
+                        <p class="text-xl font-bold">目前暫無任何訂單</p>
+                    </div>
+                `;
+            }
+
+            return `
+                <div class="max-w-6xl mx-auto">
+                    <header class="mb-10 flex justify-between items-end">
+                        <div>
+                            <h2 class="text-3xl font-black text-slate-800">即時訂單牆</h2>
+                            <p class="text-slate-400 font-medium">即時監控旗下 ${SHOPS.length} 間門市</p>
+                        </div>
+                        <button onclick="clearAllOrders()" class="text-xs font-bold text-red-400 hover:text-red-600 transition-colors">清除所有訂單紀錄</button>
+                    </header>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        ${state.orders.map(order => {
+                            const shop = SHOPS.find(s => s.id === order.shopId);
+                            return `
+                                <div class="bg-white rounded-[2rem] shadow-sm border border-slate-200 overflow-hidden flex flex-col animate-in">
+                                    <div class="p-5 border-b border-dashed flex justify-between items-start bg-slate-50/50">
+                                        <div>
+                                            <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-${shop?.color || 'slate'}-100 text-${shop?.color || 'slate'}-700 mb-1 inline-block uppercase">${order.shop}</span>
+                                            <h3 class="text-lg font-black text-slate-800">桌號：${order.table}</h3>
+                                        </div>
+                                        <p class="text-[10px] font-bold text-slate-400">${order.time}</p>
+                                    </div>
+                                    <div class="p-5 flex-1 space-y-3">
+                                        ${order.items.map(item => `
+                                            <div class="flex justify-between items-start text-sm">
+                                                <div class="flex-1">
+                                                    <p class="font-bold text-slate-700">${item.name} <span class="text-slate-400 ml-1">x1</span></p>
+                                                    <p class="text-[10px] text-slate-400 italic">${item.sweetness || ''} ${item.ice || ''} ${item.noodleType || ''} ${item.note || ''}</p>
+                                                </div>
+                                                <span class="font-bold text-slate-900">$${item.price}</span>
+                                            </div>
+                                        `).join('')}
+                                    </div>
+                                    <div class="p-5 bg-slate-50 border-t flex justify-between items-center">
+                                        <span class="text-xl font-black text-slate-800">$${order.total}</span>
+                                        <button onclick="completeOrder(${order.id})" class="bg-slate-900 text-white px-5 py-2 rounded-xl text-xs font-bold hover:bg-indigo-600 transition-colors">完成餐點</button>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- 菜單編輯器渲染 ---
+        function renderMenuEditor() {
+            const currentMenu = JSON.parse(localStorage.getItem(`${state.editingShopId}_menu`)) || [];
+            
+            return `
+                <div class="max-w-4xl mx-auto">
+                    <header class="mb-10">
+                        <h2 class="text-3xl font-black text-slate-800">菜單編輯器</h2>
+                        <p class="text-slate-400 font-medium">修改後的內容將即時同步至前端 QR Code 點餐頁面</p>
+                    </header>
+
+                    <!-- Shop Selector -->
+                    <div class="flex space-x-2 mb-8 bg-slate-200/50 p-1 rounded-2xl w-fit">
+                        ${SHOPS.map(shop => `
+                            <button onclick="switchMenuShop('${shop.id}')" class="px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${state.editingShopId === shop.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+                                ${shop.name}
+                            </button>
+                        `).join('')}
+                    </div>
+
+                    <div class="bg-white rounded-[2.5rem] shadow-sm border border-slate-200 overflow-hidden">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 border-b text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                                    <th class="p-6">品項名稱</th>
+                                    <th class="p-6">類別</th>
+                                    <th class="p-6 text-right">價格</th>
+                                    <th class="p-6 text-center">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                ${currentMenu.length === 0 ? `<tr><td colspan="4" class="p-10 text-center text-slate-300">請點擊下方「恢復預設菜單」來載入數據</td></tr>` : 
+                                  currentMenu.map(item => `
+                                    <tr class="hover:bg-slate-50/50 transition-colors">
+                                        <td class="p-6">
+                                            <div class="flex items-center space-x-3">
+                                                <img src="${item.image}" class="w-10 h-10 rounded-lg object-cover">
+                                                <span class="font-bold text-slate-700">${item.name}</span>
+                                            </div>
+                                        </td>
+                                        <td class="p-6 text-xs font-medium text-slate-500">${item.category}</td>
+                                        <td class="p-6 text-right font-black text-slate-800">$${item.price}</td>
+                                        <td class="p-6 text-center">
+                                            <button onclick="editMenuItem('${item.id}')" class="text-indigo-500 hover:text-indigo-700 font-bold text-xs">編輯</button>
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                    
+                    <div class="mt-8 flex justify-end">
+                        <button onclick="resetMenuToDefault()" class="text-sm font-bold text-slate-400 border border-slate-200 px-6 py-3 rounded-2xl hover:bg-white transition-all">恢復 ${SHOPS.find(s=>s.id === state.editingShopId).name} 的預設菜單</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- 核心邏輯 ---
+
+        function switchTab(tab) {
+            state.activeTab = tab;
+            render();
+        }
+
+        function switchMenuShop(shopId) {
+            state.editingShopId = shopId;
+            render();
+        }
+
+        function completeOrder(orderId) {
+            state.orders = state.orders.filter(o => o.id !== orderId);
+            localStorage.setItem('all_shop_orders', JSON.stringify(state.orders));
+            render();
+        }
+
+        function clearAllOrders() {
+            if(confirm('確定要清除所有訂單紀錄嗎？')) {
+                state.orders = [];
+                localStorage.setItem('all_shop_orders', '[]');
+                render();
+            }
+        }
+
+        function calculateTotalRevenue() {
+            // 注意：這裡我們假設已經完成的訂單也會留在 localStorage 另一個 Key，
+            // 但為了 Demo 簡單，我們先只計算目前牆上訂單的總額
+            return state.orders.reduce((sum, o) => sum + o.total, 0);
+        }
+
+        function resetMenuToDefault() {
+            // 這邊模擬將各店的初始數據寫入 localStorage
+            // 在實際環境中，前端頁面也會判斷如果 localStorage 沒資料就用 DEFAULT_MENU
+            localStorage.removeItem(`${state.editingShopId}_menu`);
+            alert('已恢復預設！請重新整理頁面。');
+            render();
+        }
+
+        // 模擬編輯功能
+        function editMenuItem(id) {
+            const price = prompt("請輸入新的價格：");
+            if (price && !isNaN(price)) {
+                let menu = JSON.parse(localStorage.getItem(`${state.editingShopId}_menu`));
+                // 如果本地還沒存過，先載入預設（此處簡化處理，實際需抓取對應店面的 DEFAULT_MENU）
+                if(!menu) {
+                    alert("請先在對應店面點餐一次以初始化數據。");
+                    return;
+                }
+                const index = menu.findIndex(i => i.id == id);
+                if (index !== -1) {
+                    menu[index].price = parseInt(price);
+                    localStorage.setItem(`${state.editingShopId}_menu`, JSON.stringify(menu));
+                    render();
+                }
+            }
+        }
+
+        // 定時監聽訂單變化 (由於在同一個網域下，可以用 storage 事件)
+        window.addEventListener('storage', () => {
+            state.orders = JSON.parse(localStorage.getItem('all_shop_orders') || '[]');
+            render();
+        });
+
+        window.onload = render;
+    </script>
+</body>
+</html>
